@@ -5,7 +5,7 @@ import { registrationPermission } from "@/lib/admin-permissions";
 import { hasAdminPermission } from "@/lib/admin-permissions.server";
 import { csvCell } from "@/lib/csv";
 import { registrationExportColumns, selectedExportColumns } from "@/lib/registration-export-columns";
-import { getPaymentStatus, PAYMENT_LABELS } from "@/lib/participants";
+import { getPaidInCash, getPaymentStatus, PAYMENT_LABELS } from "@/lib/participants";
 import { registrationAmbassadorNames, registrationRosterQuery } from "@/lib/admin-roster-query";
 import { skillLabel, isHncOrUgx } from "@/lib/events";
 import { getAmbassadorCode, getHncChoices, getUgxGame, getTransportPreference } from "@/lib/validation/event-registration";
@@ -108,7 +108,8 @@ export async function GET(req: NextRequest) {
       ambassadorNames[Number(code)] ?? reg.ambassador, code, reg.university,
       getTransportPreference(reg.formData),
       ...(isUgx ? [getUgxGame(reg.formData)] : [registrationType, socials]),
-      PAYMENT_LABELS[getPaymentStatus(reg)], reg.ambassadorVerifiedAt?.toISOString(), reg.adminNotes,
+      PAYMENT_LABELS[getPaymentStatus(reg)], getPaidInCash(reg.formData) ? "Yes" : "No",
+      reg.paymentProofPath ? "Uploaded" : "Not uploaded", reg.ambassadorVerifiedAt?.toISOString(), reg.adminNotes,
     ];
   });
   const csv = [columns.map(csvCell).join(","), ...rows.map(encodeRow)].join("\r\n");

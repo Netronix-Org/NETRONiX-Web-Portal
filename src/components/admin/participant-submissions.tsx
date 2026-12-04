@@ -4,8 +4,9 @@ import { useState } from "react";
 import type { AdminParticipant } from "@/lib/admin-participant";
 import { ChevronDown, LoaderCircle, Trash2 } from "lucide-react";
 import { getAmbassadorCode, getHncChoices, getTransportPreference, getUgxGame, UGX_GAMES } from "@/lib/validation/event-registration";
+import { CashPaymentControl } from "@/components/forms/cash-payment-control";
 import { PaymentScreenshot } from "@/components/forms/payment-proof";
-import { getPaymentStatus, PAYMENT_COLORS, PAYMENT_LABELS, PAYMENT_STATUSES } from "@/lib/participants";
+import { getPaidInCash, getPaymentStatus, PAYMENT_COLORS, PAYMENT_LABELS, PAYMENT_STATUSES } from "@/lib/participants";
 import { PaymentStatusSelect } from "./payment-status-select";
 import { CustomCsvExport } from "./custom-csv-export";
 import { ParticipantEditor } from "./participant-editor";
@@ -92,9 +93,12 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
         sorts={[...commonSorts, ["payment", "Payment pending first"]]}
       >
         <RosterField label="Ambassador" placeholder="Name or four-digit code" value={roster.filters.ambassador ?? ""} onChange={(value) => roster.change("ambassador", value)} />
+        <RosterField label="Ambassador assignment" options={[["", "All participants"], ["with", "With ambassador"], ["without", "Without ambassador"]]} value={roster.filters.ambassadorStatus ?? ""} onChange={(value) => roster.change("ambassadorStatus", value)} />
+        <RosterField label="Gender (CNIC)" options={[["", "All"], ["female", "Female — even last digit"], ["male", "Male — odd last digit"]]} value={roster.filters.gender ?? ""} onChange={(value) => roster.change("gender", value)} />
         <RosterField label="University" placeholder="Any university" value={roster.filters.university ?? ""} onChange={(value) => roster.change("university", value)} />
         <RosterField label="City" placeholder="Any city" value={roster.filters.city ?? ""} onChange={(value) => roster.change("city", value)} />
         <RosterField label="Payment status" options={[["", "All payments"], ...PAYMENT_STATUSES.map((status) => [status, PAYMENT_LABELS[status]] as const)]} value={roster.filters.payment ?? ""} onChange={(value) => roster.change("payment", value)} />
+        <RosterField label="Cash payment" options={[["", "All payment methods"], ["cash", "Paid in cash"]]} value={roster.filters.paymentMethod ?? ""} onChange={(value) => roster.change("paymentMethod", value)} />
         <RosterField label="Ambassador verification" options={[["", "Any"], ["verified", "Verified by ambassador"], ["unverified", "Unverified by ambassador"]]} value={roster.filters.ambassadorVerification ?? ""} onChange={(value) => roster.change("ambassadorVerification", value)} />
         <RosterField label="Screenshot" options={[["", "Any screenshot status"], ["uploaded", "Uploaded"], ["missing", "Missing"]]} value={roster.filters.proof ?? ""} onChange={(value) => roster.change("proof", value)} />
         <RosterField label={ugx ? "Game" : "Registration type"} options={[["", "All"], ...choices.map((choice) => [choice, choice] as const)]} value={roster.filters.choice ?? ""} onChange={(value) => roster.change("choice", value)} />
@@ -155,6 +159,7 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
                           ) : (
                             <p className={`text-sm ${PAYMENT_COLORS[paymentStatus]}`}>{PAYMENT_LABELS[paymentStatus]}</p>
                           )}
+                          {getPaidInCash(row.formData) && <p className="mt-1 text-xs text-sky-200">Paid in cash</p>}
                           <p className="mt-1 text-xs text-[#B3B3B3]">{row.paymentProofPath ? "Screenshot uploaded" : "No screenshot"}</p>
                           {row.ambassadorVerifiedAt && <p className="mt-1 text-xs text-sky-300">Verified by ambassador</p>}
                         </div>
@@ -189,6 +194,9 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
                           ...eventDetails,
                           ...(row.adminNotes ? [["Admin notes", row.adminNotes] as [string, string]] : []),
                         ]}>
+                          {canReviewPayments && (
+                            <CashPaymentControl id={row.id} paidInCash={getPaidInCash(row.formData)} updatedAt={row.updatedAt} mode="admin" onSaved={applyRegistration} />
+                          )}
                           {canEditRegistrations && (
                             <ParticipantEditor row={row} eventSlug={eventSlug} onSaved={(registration) => {
                               setFeedback({ message: `Updated ${registration.fullName}’s registration.`, error: false });

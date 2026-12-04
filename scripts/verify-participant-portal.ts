@@ -5,9 +5,10 @@ import { SignJWT } from "jose";
 import { ambassadorKey } from "../src/lib/ambassador-credentials";
 import { AMBASSADOR_CAMPAIGN } from "../src/lib/ambassadors";
 import { getOrIssueParticipantPassword } from "../src/lib/participant-credentials";
-import { PAYMENT_BUCKET } from "../src/lib/participants";
+import { getPaidInCash, PAYMENT_BUCKET } from "../src/lib/participants";
 import { paymentStorageFetch, removePaymentProof } from "../src/lib/payment-storage";
 import { prisma } from "../src/lib/prisma";
+import { csvCell } from "../src/lib/csv";
 
 async function main() {
   const base = new URL(process.argv[2] ?? "http://127.0.0.1:3101");
@@ -109,9 +110,22 @@ async function main() {
     assert.equal((await upload({})).status, 401);
     assert.equal((await upload(stranger)).status, 404);
     assert.equal((await upload(participant, new Uint8Array([1, 2, 3]))).status, 400);
+    const ambassadorUpload = (id: string, body = png, headers: HeadersInit = ambassadorHeaders) =>
+      call(`/api/participants/registrations/${id}/payment`, {
+        method: "POST", headers: { ...headers, "Content-Type": "image/png", "X-Payment-Actor": "ambassador" }, body,
+      });
+    assert.equal((await ambassadorUpload(own.id, png, participant)).status, 401);
+    assert.equal((await ambassadorUpload(other.id)).status, 404);
+    assert.equal((await ambassadorUpload(second.id)).status, 404);
+    assert.equal((await ambassadorUpload(own.id, new Uint8Array([1, 2, 3]))).status, 400);
+    assert.equal((await ambassadorUpload(own.id)).status, 200);
+    const ambassadorProof = (await prisma.registration.findUniqueOrThrow({ where: { id: own.id } })).paymentProofPath;
+    assert.ok(ambassadorProof);
     assert.equal((await upload(participant)).status, 200);
     const proofPath = (await prisma.registration.findUniqueOrThrow({ where: { id: own.id } })).paymentProofPath;
     assert.ok(proofPath);
+    assert.notEqual(proofPath, ambassadorProof);
+    assert.ok(!(await paymentStorageFetch(`object/authenticated/${PAYMENT_BUCKET}/${ambassadorProof}`)).ok);
     const remove = (headers: HeadersInit, expectedProofPath = proofPath) => call(endpoint, {
       method: "DELETE", headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ expectedProofPath }),
@@ -155,6 +169,42 @@ async function main() {
     assert.ok(verified.ambassadorVerifiedAt);
     assert.equal(verified.paymentPaid, false);
     assert.equal(verified.paymentDisposition, null);
+    const cash = async (headers: HeadersInit, actor: string, paidInCash: boolean, registrationId = own.id, version?: string) => {
+      const row = await prisma.registration.findUniqueOrThrow({ where: { id: registrationId }, select: { updatedAt: true } });
+      return call(`/api/participants/registrations/${registrationId}/payment/cash`, {
+        method: "PATCH", headers: { ...headers, "Content-Type": "application/json", "X-Payment-Actor": actor },
+        body: JSON.stringify({ paidInCash, updatedAt: version ?? row.updatedAt.toISOString() }),
+      });
+    };
+    assert.equal((await cash({}, "ambassador", true)).status, 401);
+    assert.equal((await cash(participant, "participant", true)).status, 403);
+    assert.equal((await cash(participant, "ambassador", true)).status, 401);
+    assert.equal((await cash(ambassadorHeaders, "ambassador", true, other.id)).status, 404);
+    if (manager) assert.equal((await cash(manager, "admin", true)).status, 403);
+    assert.equal((await cash(ambassadorHeaders, "ambassador", true, own.id, "2000-01-01T00:00:00.000Z")).status, 409);
+    const cashResponse = await cash(ambassadorHeaders, "ambassador", true);
+    assert.equal(cashResponse.status, 200);
+    assert.deepEqual(Object.keys(await cashResponse.json()).sort(), ["paidInCash", "updatedAt"]);
+    const cashRecord = await prisma.registration.findUniqueOrThrow({ where: { id: own.id } });
+    assert.ok(getPaidInCash(cashRecord.formData));
+    assert.equal((cashRecord.formData as { ambassadorCode: string }).ambassadorCode, String(ambassador.code));
+    assert.equal(cashRecord.paymentPaid, false);
+    assert.equal(cashRecord.paymentProofPath, proofPath);
+    assert.equal(cashRecord.ambassadorVerifiedAt, null);
+    const participantCashView = await (await call("/participants/portal", { headers: participant })).text();
+    assert.ok(participantCashView.includes("Paid in cash") && !participantCashView.includes("Record paid in cash"));
+    const cashParams = new URLSearchParams({ eventId: events.find((e) => e.slug === "hack-n-connect")!.id, q: marker, paymentMethod: "cash" });
+    const cashRoster = await (await call(`/api/admin/registrations?${cashParams}`, { headers: executive })).json();
+    assert.deepEqual(cashRoster.registrations.map((r: { id: string }) => r.id), [own.id]);
+    cashParams.append("column", "Name");
+    cashParams.append("column", "Paid in cash");
+    const cashCsv = await (await call(`/api/admin/registrations/export?${cashParams}`, { headers: executive })).text();
+    assert.deepEqual(cashCsv.replace(/^\uFEFF/, "").split("\r\n"), [
+      ["Name", "Paid in cash"].map(csvCell).join(","), [ownName, "Yes"].map(csvCell).join(","),
+    ]);
+    await prisma.registration.update({ where: { id: second.id }, data: { formData: { ambassadorCode: String(ambassador.code), game: "FC26" } } });
+    assert.equal((await ambassadorUpload(second.id)).status, 200);
+    assert.equal((await cash(ambassadorHeaders, "ambassador", true, second.id)).status, 200);
     assert.equal((await remove({})).status, 401);
     assert.equal((await remove(ambassadorHeaders)).status, 401);
     assert.equal((await remove(stranger)).status, 404);
@@ -180,9 +230,16 @@ async function main() {
       assert.equal((await prisma.registration.findUniqueOrThrow({ where: { id: own.id } })).paymentDisposition, status);
       assert.equal((await verify(ambassadorHeaders)).status, 409);
       assert.equal((await upload(participant)).status, 409);
+      assert.equal((await ambassadorUpload(own.id)).status, 409);
+      assert.equal((await cash(ambassadorHeaders, "ambassador", false)).status, 409);
     }
     assert.equal((await update(executive, true)).status, 200);
     assert.equal((await prisma.registration.findUniqueOrThrow({ where: { id: own.id } })).paymentPaid, true);
+    const adminCashRemoval = await cash(executive, "admin", false);
+    assert.equal(adminCashRemoval.status, 200);
+    const adminCashRow = (await adminCashRemoval.json()).registration;
+    assert.equal(adminCashRow.paymentPaid, true);
+    assert.equal(getPaidInCash(adminCashRow.formData), false);
     assert.equal((await upload(participant)).status, 409);
     assert.equal((await remove(participant)).status, 409);
     assert.equal((await update(executive, false)).status, 200);
@@ -218,7 +275,7 @@ async function main() {
     assert.equal((await deleteRegistration(second.id, executive)).status, 204);
     assert.equal((await deleteRegistration(second.id, executive)).status, 404);
 
-    console.log("PASS: payment status, independent ambassador verification, screenshot management, and executive deletion.");
+    console.log("PASS: scoped ambassador uploads for HNC/UGX, cash permissions and filters/exports, payment status, screenshot management, and executive deletion.");
   } finally {
     const where = { id: { in: registrationIds } };
     const proofs = await prisma.registration.findMany({ where, select: { paymentProofPath: true } });

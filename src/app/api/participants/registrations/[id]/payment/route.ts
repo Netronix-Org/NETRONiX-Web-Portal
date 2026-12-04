@@ -63,9 +63,16 @@ export async function GET(req: NextRequest, { params }: Context) {
 export async function POST(req: NextRequest, { params }: Context) {
   const { id } = await params;
   try {
-    const email = await getParticipantEmail();
-    if (!email) return NextResponse.json({ message: "Sign in to upload a screenshot." }, { status: 401 });
-    const owner = { id, email: { equals: email, mode: "insensitive" as const }, event };
+    const actor = req.headers.get("X-Payment-Actor") ?? "participant";
+    if (actor !== "participant" && actor !== "ambassador") {
+      return NextResponse.json({ message: "Invalid upload request." }, { status: 400 });
+    }
+    const email = actor === "participant" ? await getParticipantEmail() : null;
+    const ambassador = actor === "ambassador" ? await getAmbassadorSession() : null;
+    if (!email && !ambassador) return NextResponse.json({ message: "Sign in to upload a screenshot." }, { status: 401 });
+    const owner = ambassador
+      ? { id, event, formData: { path: ["ambassadorCode"], equals: String(ambassador.code) } }
+      : { id, email: { equals: email!, mode: "insensitive" as const }, event };
     const registration = await prisma.registration.findFirst({
       where: owner,
       select: { paymentPaid: true, paymentDisposition: true, paymentProofPath: true },
@@ -75,7 +82,9 @@ export async function POST(req: NextRequest, { params }: Context) {
       return NextResponse.json({ message: "NETRONiX has already reviewed this payment." }, { status: 409 });
     }
 
-    const limit = checkRateLimit(`participant-proof:${email}`, { limit: 12, windowMs: 60 * 60 * 1000 });
+    const limit = checkRateLimit(ambassador ? `ambassador-proof:${ambassador.code}` : `participant-proof:${email}`, {
+      limit: ambassador ? 60 : 12, windowMs: 60 * 60 * 1000,
+    });
     if (!limit.allowed) return NextResponse.json({ message: "Too many uploads. Try again later." }, { status: 429 });
     const image = await readPaymentImage(req);
     if (!image) return NextResponse.json({ message: "Choose a PNG, JPEG or WebP screenshot up to 3 MB." }, { status: 400 });

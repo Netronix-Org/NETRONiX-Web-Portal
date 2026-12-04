@@ -24,3 +24,7 @@ export const PAYMENT_COLORS: Record<PaymentStatus, string> = {
 export function getPaymentStatus(record: { paymentPaid: boolean; paymentDisposition: "refunded" | "rejected" | null }): PaymentStatus {
   return record.paymentDisposition ?? (record.paymentPaid ? "paid" : "pending");
 }
+
+export function getPaidInCash(formData: unknown): boolean {
+  return Boolean(formData && typeof formData === "object" && "paymentMethod" in formData && formData.paymentMethod === "cash");
+}

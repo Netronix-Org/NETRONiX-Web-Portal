@@ -6,7 +6,7 @@ export function registrationExportColumns(slug: string): string[] {
     "Submitted At", "Type", "Name", "Phone", "Email", "CNIC", "City",
     "Ambassador", "Ambassador Code", "University", "Transport",
     ...(slug === "ugx" ? ["Game"] : ["Registration type", "Socials opt-in"]),
-    "Payment status", "Ambassador verified at (UTC)", "Admin Notes",
+    "Payment status", "Paid in cash", "Screenshot status", "Ambassador verified at (UTC)", "Admin Notes",
   ];
   return [
     "Submitted At", "Type", "Name", "Registration Number", "Batch", "Email", "Phone",

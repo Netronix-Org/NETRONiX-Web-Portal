@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
-import { Check, Download, Eye, Trash2 } from "lucide-react";
+import { Banknote, Check, Download, Eye, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { PAYMENT_COLORS, PAYMENT_IMAGE_TYPES, PAYMENT_LABELS, PAYMENT_MAX_BYTES, type PaymentStatus } from "@/lib/participants";
+import { CashPaymentControl } from "./cash-payment-control";
 
 interface PaymentProofProps {
   id: string;
@@ -11,6 +12,8 @@ interface PaymentProofProps {
   proofPath: string | null;
   ambassadorVerified: boolean;
   mode: "participant" | "ambassador";
+  paidInCash: boolean;
+  updatedAt: string;
 }
 
 const actionButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD]";
@@ -59,7 +62,7 @@ export function PaymentScreenshot({ id, hasProof }: { id: string; hasProof: bool
   );
 }
 
-export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode }: PaymentProofProps) {
+export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode, paidInCash, updatedAt }: PaymentProofProps) {
   const router = useRouter();
   const [action, setAction] = useState<"upload" | "remove" | "verify" | null>(null);
   const [refreshing, startRefresh] = useTransition();
@@ -67,7 +70,7 @@ export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode }
   const [notice, setNotice] = useState("");
   const endpoint = `/api/participants/registrations/${id}/payment`;
   const busy = action !== null || refreshing;
-  const canEdit = mode === "participant" && status === "pending";
+  const canEdit = status === "pending";
   const canVerify = mode === "ambassador" && status === "pending" && proofPath && !ambassadorVerified;
   const screenshotUploaded = Boolean(proofPath);
 
@@ -83,7 +86,7 @@ export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode }
     setError("");
     setNotice("");
     try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": file.type, "X-Payment-Actor": mode }, body: file });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
         setError(result?.message ?? "Couldn't upload the screenshot. Try again.");
@@ -153,13 +156,18 @@ export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode }
         <span className={`rounded-full border border-current/30 px-3 py-1 text-xs font-medium ${PAYMENT_COLORS[status]}`}>
           {PAYMENT_LABELS[status]}
         </span>
+        {paidInCash && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/30 px-3 py-1 text-xs font-medium text-sky-200">
+            <Banknote size={14} aria-hidden="true" /> Paid in cash{status === "pending" ? " · awaiting NETRONiX verification" : ""}
+          </span>
+        )}
         {ambassadorVerified && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 px-3 py-1 text-xs font-medium text-sky-300">
             <Check size={14} aria-hidden="true" /> Verified by ambassador
           </span>
         )}
         <PaymentScreenshot id={id} hasProof={screenshotUploaded} />
-        {canEdit && proofPath && (
+        {canEdit && mode === "participant" && proofPath && (
           <button type="button" onClick={removeProof} disabled={busy} className={`${actionButton} border-rose-300/25 text-rose-300 hover:bg-rose-400/10`}>
             <Trash2 size={16} aria-hidden="true" /> {action === "remove" ? "Removing…" : "Remove screenshot"}
           </button>
@@ -180,6 +188,11 @@ export function PaymentProof({ id, status, proofPath, ambassadorVerified, mode }
           <p className="text-xs text-[#B3B3B3]">PNG, JPEG or WebP, up to 3 MB.</p>
           <button type="submit" className={`${button} justify-self-start`} disabled={busy}>{action === "upload" ? "Uploading…" : "Save screenshot"}</button>
         </form>
+      )}
+      {mode === "ambassador" && canEdit && (
+        <div className="mt-5 border-t border-white/15 pt-4">
+          <CashPaymentControl id={id} paidInCash={paidInCash} updatedAt={updatedAt} mode="ambassador" />
+        </div>
       )}
       {notice && <p role="status" className="mt-2 text-sm text-[#B9CCEB]">{notice}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-[#FF8B96]">{error}</p>}

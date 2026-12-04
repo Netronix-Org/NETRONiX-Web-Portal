@@ -7,12 +7,14 @@ import { registrationExportColumns } from "@/lib/registration-export-columns";
 const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-sm font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300";
 const filterLabels: Record<string, string> = {
   q: "Search", ambassador: "Ambassador", university: "University", city: "City",
+  ambassadorStatus: "Ambassador assignment", gender: "Gender (CNIC)",
   payment: "Payment", ambassadorVerification: "Ambassador verification", proof: "Screenshot",
   choice: "Event choice", transport: "Transport", socials: "Socials", sort: "Sort",
 };
 const filterValues: Record<string, string> = {
   paid: "Paid", pending: "Payment pending", refunded: "Refunded", rejected: "Rejected",
   verified: "Verified", unverified: "Unverified", uploaded: "Uploaded", missing: "Missing",
+  with: "With ambassador", without: "Without ambassador", female: "Female", male: "Male",
   yes: "Yes", no: "No", oldest: "Oldest first", name: "Name A–Z",
   university: "University A–Z", payment: "Payment pending first",
 };

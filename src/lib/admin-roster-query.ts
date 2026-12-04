@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { AMBASSADOR_CAMPAIGN } from "./ambassadors";
 import { isHncOrUgx } from "./events";
 import { prisma } from "./prisma";
@@ -42,6 +42,23 @@ async function ambassadorMatches(query: string): Promise<Prisma.RegistrationWher
   ];
 }
 
+async function ambassadorAssignmentIds(eventId: string, assigned: boolean) {
+  // A legacy name or a valid code counts. COALESCE keeps missing JSON keys and
+  // SQL/JSON nulls in the "without" group, including when the condition is negated.
+  const hasAmbassador = Prisma.sql`(
+    lower(btrim(coalesce(ambassador, ''))) NOT IN (${Prisma.join([
+      "", "-", "--", "n/a", "na", "none", "no", "nil", "null", "no ambassador", "not applicable",
+    ])})
+    OR btrim(coalesce(form_data->>'ambassadorCode', '')) ~ '^[1-9][0-9]{3}$'
+  )`;
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT id FROM registrations
+    WHERE event_id = ${eventId}
+      AND ${assigned ? hasAmbassador : Prisma.sql`NOT ${hasAmbassador}`}
+  `);
+  return rows.map(({ id }) => id);
+}
+
 export async function registrationRosterQuery(eventId: string, slug: string, params: URLSearchParams) {
   const where: Prisma.RegistrationWhereInput = { eventId };
   const orderBy: Prisma.RegistrationOrderByWithRelationInput[] = [{ createdAt: "desc" }, { id: "desc" }];
@@ -62,6 +79,8 @@ export async function registrationRosterQuery(eventId: string, slug: string, par
   const university = textFilter(params, "university");
   const city = textFilter(params, "city");
   const ambassador = textFilter(params, "ambassador");
+  const ambassadorStatus = params.get("ambassadorStatus");
+  const gender = params.get("gender");
   const payment = params.get("payment");
   const ambassadorVerification = params.get("ambassadorVerification");
   const proof = params.get("proof");
@@ -71,14 +90,21 @@ export async function registrationRosterQuery(eventId: string, slug: string, par
   const sort = params.get("sort");
   const conditions: Prisma.RegistrationWhereInput[] = [];
 
-  const [searchReferrals, filterReferrals] = await Promise.all([
+  const [searchReferrals, filterReferrals, assignmentIds] = await Promise.all([
     query ? ambassadorMatches(query) : [],
     ambassador ? ambassadorMatches(ambassador) : [],
+    ambassadorStatus === "with" || ambassadorStatus === "without"
+      ? ambassadorAssignmentIds(eventId, ambassadorStatus === "with") : null,
   ]);
   if (query) conditions.push({ OR: [
     ...contactSearch(query), { university: contains(query) }, { city: contains(query) }, ...searchReferrals,
   ] });
   if (ambassador) conditions.push({ OR: filterReferrals });
+  if (assignmentIds) where.id = { in: assignmentIds };
+  if (gender === "male" || gender === "female") {
+    const lastDigits = gender === "female" ? ["0", "2", "4", "6", "8"] : ["1", "3", "5", "7", "9"];
+    conditions.push({ OR: lastDigits.map((digit) => ({ cnic: { endsWith: digit } })) });
+  }
   if (university) where.university = contains(university);
   if (city) where.city = contains(city);
   if (payment === "paid" || payment === "pending") {
@@ -88,6 +114,7 @@ export async function registrationRosterQuery(eventId: string, slug: string, par
   if (payment === "refunded" || payment === "rejected") where.paymentDisposition = payment;
   if (ambassadorVerification === "verified") where.ambassadorVerifiedAt = { not: null };
   if (ambassadorVerification === "unverified") where.ambassadorVerifiedAt = null;
+  if (params.get("paymentMethod") === "cash") conditions.push({ formData: { path: ["paymentMethod"], equals: "cash" } });
   if (proof === "uploaded") where.paymentProofPath = { not: null };
   if (proof === "missing") where.paymentProofPath = null;
   if (transport === "yes" || transport === "no") conditions.push({ formData: { path: ["transport"], equals: transport } });
