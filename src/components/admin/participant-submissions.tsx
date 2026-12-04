@@ -25,7 +25,7 @@ type ParticipantPage = {
   pageSize: number;
 };
 
-export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEditRegistrations, canDeleteRegistrations, canReviewPayments, canViewScreenshots, onDeleted }: {
+export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEditRegistrations, canDeleteRegistrations, canReviewPayments, canViewScreenshots, isExecutiveAdmin, onDeleted }: {
   eventId: string;
   eventSlug: string;
   eventTitle: string;
@@ -33,6 +33,7 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
   canDeleteRegistrations: boolean;
   canReviewPayments: boolean;
   canViewScreenshots: boolean;
+  isExecutiveAdmin: boolean;
   onDeleted: () => void;
 }) {
   const roster = useRoster<ParticipantPage>("/api/admin/registrations", new URLSearchParams({ eventId }).toString());
@@ -194,7 +195,7 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
                           ...eventDetails,
                           ...(row.adminNotes ? [["Admin notes", row.adminNotes] as [string, string]] : []),
                         ]}>
-                          {canReviewPayments && (
+                          {isExecutiveAdmin && (
                             <CashPaymentControl id={row.id} paidInCash={getPaidInCash(row.formData)} updatedAt={row.updatedAt} mode="admin" onSaved={applyRegistration} />
                           )}
                           {canEditRegistrations && (
@@ -203,10 +204,10 @@ export function ParticipantSubmissions({ eventId, eventSlug, eventTitle, canEdit
                               applyRegistration(registration);
                             }} />
                           )}
-                          {(canViewScreenshots || canReviewPayments) && (
+                          {(canViewScreenshots || isExecutiveAdmin) && (
                             <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-3">
                               {canViewScreenshots && <PaymentScreenshot id={row.id} hasProof={Boolean(row.paymentProofPath)} />}
-                              {canReviewPayments && (
+                              {isExecutiveAdmin && (
                                 <RegistrationPassword key={row.email} endpoint={`/api/admin/registrations/${row.id}/credentials`} method="POST" />
                               )}
                             </div>

@@ -15,6 +15,7 @@ export const ADMIN_PERMISSIONS = {
   events: "Event settings",
   complaints: "Complaints Desk",
   paymentScreenshots: "Payment screenshots",
+  reviewPayments: "Participant payment review",
 } as const;
 
 export const PERMISSION_KEYS = Object.keys(ADMIN_PERMISSIONS) as AdminPermission[];
@@ -22,9 +23,9 @@ export type AdminPermission = keyof typeof ADMIN_PERMISSIONS;
 export type AdminPermissions = Record<AdminPermission, boolean>;
 
 export const DEFAULT_PERMISSIONS: Record<Role, AdminPermissions> = {
-  ADMIN: { hnc: true, ugx: true, otherRegistrations: true, ambassadors: true, events: true, complaints: true, paymentScreenshots: true },
-  MANAGER: { hnc: false, ugx: false, otherRegistrations: true, ambassadors: false, events: true, complaints: true, paymentScreenshots: false },
-  LIAISON: { hnc: true, ugx: true, otherRegistrations: false, ambassadors: false, events: false, complaints: false, paymentScreenshots: false },
+  ADMIN: { hnc: true, ugx: true, otherRegistrations: true, ambassadors: true, events: true, complaints: true, paymentScreenshots: true, reviewPayments: true },
+  MANAGER: { hnc: false, ugx: false, otherRegistrations: true, ambassadors: false, events: true, complaints: true, paymentScreenshots: false, reviewPayments: false },
+  LIAISON: { hnc: true, ugx: true, otherRegistrations: false, ambassadors: false, events: false, complaints: false, paymentScreenshots: true, reviewPayments: true },
 };
 
 export function registrationPermission(slug: string): AdminPermission {

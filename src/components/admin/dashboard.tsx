@@ -292,7 +292,8 @@ export function AdminDashboard({
                 key={selectedEvent.id}
                 canEditRegistrations={session.role === "ADMIN"}
                 canDeleteRegistrations={session.role === "ADMIN"}
-                canReviewPayments={session.role === "ADMIN"}
+                canReviewPayments={permissions.reviewPayments}
+                isExecutiveAdmin={session.role === "ADMIN"}
                 canViewScreenshots={permissions.paymentScreenshots}
                 eventId={selectedEvent.id}
                 eventSlug={selectedEvent.slug}

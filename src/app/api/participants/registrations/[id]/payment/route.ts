@@ -200,14 +200,17 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   try {
     const admin = await getAuthenticatedAdmin(req);
     if (!admin) return NextResponse.json({ message: "Sign in to review payments." }, { status: 401 });
-    if (admin.role !== "ADMIN") return NextResponse.json({ message: "Executive admin access required." }, { status: 403 });
+    const permissions = await getAdminPermissions(admin.role);
+    if (!permissions.reviewPayments) return NextResponse.json({ message: "You don't have access to review participant payments." }, { status: 403 });
+    const permittedSlugs = PARTICIPANT_EVENT_SLUGS.filter((slug) => permissions[registrationPermission(slug)]);
+    if (!permittedSlugs.length) return NextResponse.json({ message: "You don't have access to these registrations." }, { status: 403 });
     const parsed = PaymentUpdate.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ message: "Invalid payment status update." }, { status: 400 });
     const status = "status" in parsed.data ? parsed.data.status : parsed.data.paid ? "paid" : "pending";
     const paid = status === "paid";
     const registration = await prisma.$transaction(async (tx) => {
       const result = await tx.registration.updateMany({
-        where: { id, event, paymentProofPath: parsed.data.expectedProofPath },
+        where: { id, event: { slug: { in: permittedSlugs } }, paymentProofPath: parsed.data.expectedProofPath },
         data: { paymentPaid: paid, paymentDisposition: status === "refunded" || status === "rejected" ? status : null },
       });
       return result.count ? tx.registration.findUniqueOrThrow({ where: { id }, select: participantSelect }) : null;
