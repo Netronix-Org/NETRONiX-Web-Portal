@@ -14,10 +14,10 @@ export async function GET(req: NextRequest) {
     const [registrations, ambassadors] = await Promise.all([
       prisma.registration.findMany({
         where: { event: { slug: { in: PARTICIPANT_EVENT_SLUGS } } },
-        orderBy: [{ fullName: "asc" }, { id: "asc" }],
         select: {
           id: true,
-          fullName: true,
+          cnic: true,
+          email: true,
           event: { select: { slug: true } },
           city: true,
           university: true,
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       }),
       prisma.ambassadorApplication.findMany({
         where: { campaign: AMBASSADOR_CAMPAIGN.id },
-        select: { code: true, fullName: true, university: true, participantCount: true },
+        select: { code: true, fullName: true },
       }),
     ]);
 

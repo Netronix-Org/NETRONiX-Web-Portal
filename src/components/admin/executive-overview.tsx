@@ -1,346 +1,215 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, ChevronDown, RefreshCw, Search } from "lucide-react";
-import {
-  EXECUTIVE_EVENTS,
-  type ExecutiveEvent,
-  type ExecutiveOverview,
-  type ExecutiveRegistration,
-} from "@/lib/admin-executive";
-import { PAYMENT_COLORS, PAYMENT_LABELS } from "@/lib/participants";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import type { ExecutiveAmbassadorFilter, ExecutiveEvent, ExecutiveOverview, ExecutiveScope, ExecutiveStats, ExecutiveView } from "@/lib/admin-executive";
+import styles from "./executive-overview.module.css";
 
-const EVENT_STYLE = {
-  "hack-n-connect": { border: "border-t-sky-500", label: "text-sky-300" },
-  ugx: { border: "border-t-rose-500", label: "text-rose-300" },
-} satisfies Record<ExecutiveEvent, { border: string; label: string }>;
+const number = (value: number) => value.toLocaleString("en-US");
+const percent = (value: number, total: number) => total ? `${Math.round(value / total * 100)}%` : "0%";
+type CountItem = { label: string; count: number; tone?: string };
 
-type CountItem = [label: string, count: number];
-
-function Breakdown({ title, items }: { title: string; items: CountItem[] }) {
-  return (
-    <div>
-      <h4 className="mb-2 text-xs font-medium text-neutral-400">{title}</h4>
-      <dl className="space-y-1.5 text-sm">
-        {items.map(([label, count]) => (
-          <div key={label} className="flex justify-between gap-3">
-            <dt className="text-neutral-300">{label}</dt>
-            <dd className="font-mono tabular-nums text-white">{count}</dd>
-          </div>
-        ))}
-      </dl>
+function Breakdown({ items, total }: { items: CountItem[]; total: number }) {
+  return <dl className={styles.breakdown}>{items.map(({ label, count, tone = "blue" }) => (
+    <div key={label} className={styles.breakdownRow}>
+      <dt>{label}</dt><dd>{number(count)} <span>{percent(count, total)}</span></dd>
+      <div aria-hidden="true" className={styles.track}><span data-tone={tone} style={{ width: percent(count, total) }} /></div>
     </div>
-  );
+  ))}</dl>;
 }
 
-function EventSummary({
-  event,
-  summary,
-  onView,
-}: {
-  event: ExecutiveEvent;
-  summary: ExecutiveOverview["overall"];
-  onView: () => void;
-}) {
-  const { payment, transport, socials, hncTypes, ugxGames } = summary;
-  const isHnc = event === "hack-n-connect";
-  const style = EVENT_STYLE[event];
+function ratio(a: number, b: number): string {
+  if (!a && !b) return "—";
+  const gcd = (x: number, y: number): number => y ? gcd(y, x % y) : x;
+  const divisor = gcd(a, b);
+  return `${a / divisor} : ${b / divisor}`;
+}
 
-  return (
-    <article className={`rounded-2xl border border-white/10 border-t-2 bg-neutral-950 p-5 sm:p-6 ${style.border}`}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className={`font-heading text-xl font-semibold ${style.label}`}>{EXECUTIVE_EVENTS[event]}</h3>
-          <p className="mt-1 text-sm text-neutral-400">
-            <span className="font-mono text-xl tabular-nums text-white">{summary.total}</span> registrations
-          </p>
+function Rankings({ title, description, rows, total, empty }: {
+  title: string; description: string; rows: { name: string; registrations: number; verified: number; code?: number; uniquePeople?: number }[];
+  total: number; empty: string;
+}) {
+  return <section className={styles.section}>
+    <header className={styles.sectionHeading}><h3>{title}</h3><span>Top 5</span></header>
+    <p className={styles.note}>{description}</p>
+    {rows.length ? <div className={styles.rankingTable}>
+      <div className={styles.rankingHead}><span>Name</span><span>Registrations</span><span>Verified</span></div>
+      <ol className={styles.rankings}>{rows.map((row, index) => <li key={row.code ?? row.name}>
+        <span className={styles.rank}>{index + 1}</span>
+        <div className={styles.rankedName}><strong>{row.name}</strong>
+          <small>{row.code ? `Code ${row.code} · ${number(row.uniquePeople ?? 0)} unique people` : `${percent(row.registrations, total)} of selected registrations`}</small>
+          <div className={styles.track} aria-hidden="true"><span data-tone="blue" style={{ width: percent(row.registrations, rows[0].registrations) }} /></div>
         </div>
-        <button type="button" onClick={onView} className="inline-flex items-center gap-1 text-xs text-neutral-300 transition-colors hover:text-white">
-          Submissions <ArrowUpRight className="size-3.5" aria-hidden="true" />
-        </button>
-      </header>
-      <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-5 border-t border-white/10 pt-5">
-        <Breakdown title="Payments" items={[
-          ["Paid", payment.paid], ["Pending", payment.pending], ["Refunded", payment.refunded], ["Rejected", payment.rejected],
+        <span className={styles.rankedCount}>{number(row.registrations)}</span><span className={styles.verifiedCount}>{number(row.verified)}</span>
+      </li>)}</ol>
+    </div> : <p className={styles.empty}>{empty}</p>}
+    <p className={styles.footnote}>Ranked by event registrations. Verified = verified by NETRONiX.</p>
+  </section>;
+}
+
+function DashboardData({ stats, allStats, view, scope, onViewSubmissions }: {
+  stats: ExecutiveStats; allStats: ExecutiveStats; view: ExecutiveView; scope: ExecutiveScope;
+  onViewSubmissions: (event: ExecutiveEvent) => void;
+}) {
+  const hnc = stats.eventCounts["hack-n-connect"];
+  const ugx = stats.eventCounts.ugx;
+  const knownHncTypes = stats.hncTypes.Participant + stats.hncTypes.Observer;
+  const tracking = stats.paymentTracking;
+  const paymentItems = [
+    { label: "Paid registrations", count: tracking.paid, tone: "green" },
+    { label: "Payment pending", count: tracking.pending, tone: "amber" },
+    ...(scope === "all" ? [
+      { label: "Rejected", count: stats.payment.rejected, tone: "red" },
+      { label: "Refunded", count: stats.payment.refunded, tone: "muted" },
+    ] : []),
+  ];
+  return <>
+    <dl className={styles.totals}>
+      <div><dt>{scope === "active" ? "Active registrations" : "All registrations"}</dt><dd>{number(stats.total)}</dd></div>
+      <div><dt>Unique people</dt><dd>{number(stats.uniquePeople)}</dd></div>
+      <div data-event="hnc"><dt>HNC registrations</dt><dd>{number(hnc)}</dd></div>
+      <div data-event="ugx"><dt>UGX registrations</dt><dd>{number(ugx)}</dd></div>
+    </dl>
+    <div className={styles.scopeNote}>
+      <p>{scope === "active" ? "Active includes verified and payment-pending registrations." : "All includes active, rejected and refunded registrations."} <span>Each event entry counts once; unique people are deduplicated by CNIC, with email as a fallback.</span></p>
+      <dl><div><dt>{scope === "active" ? "Excluded · rejected" : "Rejected"}</dt><dd>{number(allStats.payment.rejected)}</dd></div><div><dt>{scope === "active" ? "Excluded · refunded" : "Refunded"}</dt><dd>{number(allStats.payment.refunded)}</dd></div></dl>
+    </div>
+    {!stats.total && <p className={styles.empty} role="status">No {scope === "active" ? "active " : ""}registrations in this selection. Try another event or switch to all registrations.</p>}
+    <div className={styles.paymentLayout}>
+      <section className={styles.section}>
+        <header className={styles.sectionHeading}><h3>Paid & pending</h3><span>{percent(tracking.paid, stats.total)} paid</span></header>
+        <p className={styles.note}>Paid = screenshot + ambassador verification, or NETRONiX verification with or without a screenshot.</p>
+        <div className={styles.statusBar} aria-hidden="true">{paymentItems.filter((item) => item.count).map((item) => <span key={item.label} data-tone={item.tone} style={{ width: percent(item.count, stats.total) }} />)}</div>
+        <dl className={styles.paymentLegend}>{paymentItems.map((item) => <div key={item.label}><dt><i data-tone={item.tone} />{item.label}</dt><dd>{number(item.count)} <span>{percent(item.count, stats.total)}</span></dd></div>)}</dl>
+        <dl className={styles.paidPeople}><div><dt>Unique people with a paid registration</dt><dd>{number(tracking.uniquePaidPeople)}</dd></div></dl>
+        <p className={styles.footnote}>A registration is counted as paid once, even when both teams verified it. Unique people are counted once across the selected events. Rejected and refunded registrations are excluded from paid totals.</p>
+      </section>
+      <section className={`${styles.section} ${styles.stages}`}>
+        <header className={styles.sectionHeading}><h3>Payment verification stages</h3></header>
+        <p className={styles.note}>Each active registration appears in exactly one stage below.</p>
+        <dl className={styles.evidence}>
+          <div><dt>Screenshot only · pending</dt><dd>{number(tracking.stages.screenshotPending)}</dd><small>No ambassador or NETRONiX verification yet.</small></div>
+          <div><dt>Screenshot + ambassador · paid</dt><dd>{number(tracking.stages.ambassadorPaid)}</dd><small>Ambassador verified; awaiting final NETRONiX verification.</small></div>
+          <div><dt>Screenshot + ambassador + NETRONiX · paid</dt><dd>{number(tracking.stages.fullyVerified)}</dd><small>Screenshot uploaded and verified by both teams.</small></div>
+          <div><dt>Screenshot + NETRONiX · paid</dt><dd>{number(tracking.stages.netronixScreenshot)}</dd><small>NETRONiX verified; no ambassador verification.</small></div>
+          <div><dt>NETRONiX verified, no screenshot · paid</dt><dd>{number(tracking.stages.netronixNoScreenshot)}</dd><small>NETRONiX verification is sufficient to count as paid.</small></div>
+          <div><dt>No screenshot · pending</dt><dd>{number(tracking.stages.noScreenshotPending)}</dd><small>No NETRONiX verification. Ambassador checks alone need a screenshot to count as paid.</small></div>
+        </dl>
+      </section>
+      <section className={`${styles.section} ${styles.review}`}>
+        <header className={styles.sectionHeading}><h3>Evidence & final review totals</h3></header>
+        <p className={styles.note}>These totals overlap and should not be added together. “NETRONiX review pending” includes registrations already counted as paid through their ambassador.</p>
+        <dl className={styles.reviewTotals}>
+          <div><dt>Screenshots uploaded</dt><dd>{number(stats.proofs)}</dd></div>
+          <div><dt>Verified by ambassador</dt><dd>{number(stats.ambassadorVerified)}</dd></div>
+          <div><dt>Verified by NETRONiX</dt><dd>{number(stats.payment.paid)}</dd></div>
+          <div><dt>NETRONiX review pending</dt><dd>{number(stats.payment.pending)}</dd></div>
+          <div><dt>Paid in cash recorded</dt><dd>{number(stats.cash)}</dd></div>
+        </dl>
+        <p className={styles.footnote}>Cash is recorded separately; the same verification rules apply to the paid total.</p>
+      </section>
+    </div>
+    <div className={styles.twoColumns}>
+      <section className={styles.section}>
+        <header className={styles.sectionHeading}><h3>Male / female breakdown</h3></header>
+        <p className={styles.note}>From the CNIC’s last digit: odd = male, even = female. Counts are event registrations.</p>
+        <Breakdown total={stats.total} items={[
+          { label: "Male", count: stats.gender.Male }, { label: "Female", count: stats.gender.Female, tone: "red" },
+          { label: "Unspecified", count: stats.gender.Unspecified, tone: "muted" },
         ]} />
-        <Breakdown title="Transport" items={[
-          ["Requested", transport.Yes], ["Declined", transport.No], ["Unspecified", transport.Unspecified],
+      </section>
+      {view !== "ugx" ? <section className={styles.section}>
+        <header className={styles.sectionHeading}><h3>HNC observers & participants</h3><span>{number(hnc)} HNC entries</span></header>
+        <p className={styles.note}>Observer : participant ratio <strong className={styles.ratio}>{ratio(stats.hncTypes.Observer, stats.hncTypes.Participant)}</strong></p>
+        <Breakdown total={hnc} items={[
+          { label: "Observers", count: stats.hncTypes.Observer, tone: "red" },
+          { label: "Participants", count: stats.hncTypes.Participant },
+          { label: "Unspecified", count: stats.hncTypes.Unspecified, tone: "muted" },
         ]} />
-        <Breakdown title={isHnc ? "Registration type" : "Game"} items={Object.entries(isHnc ? hncTypes : ugxGames)} />
-        {isHnc && <Breakdown title="Socials" items={[
-          ["Opted in", socials.Yes], ["Declined", socials.No], ["Unspecified", socials.Unspecified],
-        ]} />}
+        <p className={styles.footnote}>{percent(stats.hncTypes.Observer, knownHncTypes)} observers among entries with a known registration type.</p>
+      </section> : <section className={styles.section}>
+        <header className={styles.sectionHeading}><h3>UGX game selection</h3></header>
+        <p className={styles.note}>Game choices for the selected UGX registrations.</p>
+        <Breakdown total={ugx} items={Object.entries(stats.ugxGames).map(([label, count]) => ({ label, count, tone: label === "Unspecified" ? "muted" : "red" }))} />
+      </section>}
+    </div>
+    <section className={styles.section}>
+      <header className={styles.sectionHeading}><h3>Preferences & referrals</h3><span>Selected registrations</span></header>
+      <div className={styles.preferences}>
+        <div><h4>Transport</h4><Breakdown total={stats.total} items={[
+          { label: "Requested", count: stats.transport.Yes }, { label: "Declined", count: stats.transport.No, tone: "muted" }, { label: "Unspecified", count: stats.transport.Unspecified, tone: "muted" },
+        ]} /></div>
+        <div><h4>Ambassador assignment</h4><Breakdown total={stats.total} items={[
+          { label: "With ambassador", count: stats.withAmbassador }, { label: "Without ambassador", count: stats.withoutAmbassador, tone: "muted" },
+        ]} /><p className={styles.footnote}>{number(stats.unlinkedReferrals)} submitted referrals could not be matched to an ambassador account.</p></div>
+        {view !== "ugx" && <div><h4>HNC socials</h4><Breakdown total={hnc} items={[
+          { label: "Opted in", count: stats.socials.Yes, tone: "red" }, { label: "Declined", count: stats.socials.No, tone: "muted" }, { label: "Unspecified", count: stats.socials.Unspecified, tone: "muted" },
+        ]} /></div>}
+        {view === "all" && <div><h4>UGX game selection</h4><Breakdown total={ugx} items={Object.entries(stats.ugxGames).map(([label, count]) => ({ label, count, tone: label === "Unspecified" ? "muted" : "red" }))} /></div>}
       </div>
-      <p className="mt-5 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/10 pt-4 text-xs text-neutral-400">
-        <span><strong className="font-mono text-neutral-200">{summary.proofs}</strong> proof uploaded</span>
-        <span><strong className="font-mono text-neutral-200">{summary.awaitingNetronix}</strong> ambassador-verified and awaiting NETRONiX</span>
-      </p>
-    </article>
-  );
-}
-
-function ReferralRoster({
-  title,
-  subtitle,
-  rows,
-  matchingRows,
-  showSubmittedReferral = false,
-}: {
-  title: string;
-  subtitle: string;
-  rows: ExecutiveRegistration[];
-  matchingRows?: ExecutiveRegistration[];
-  showSubmittedReferral?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const hnc = rows.filter((row) => row.event === "hack-n-connect");
-  const visibleRows = matchingRows ?? rows;
-  const ugx = rows.filter((row) => row.event === "ugx");
-  const paid = rows.filter((row) => row.payment === "paid").length;
-  const pending = rows.filter((row) => row.payment === "pending").length;
-  const transport = rows.filter((row) => row.transport === "Yes").length;
-  const socials = hnc.filter((row) => row.socials === "Yes").length;
-
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="group border-t border-white/10">
-      <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-4 hover:bg-white/[0.03] focus-visible:outline focus-visible:outline-sky-400 sm:px-5 lg:grid-cols-[minmax(12rem,1fr)_auto_auto] [&::-webkit-details-marker]:hidden">
-        <div className="min-w-0">
-          <p className="break-words font-medium text-white">{title}</p>
-          <p className="mt-0.5 break-words text-xs text-neutral-400">{subtitle}</p>
-        </div>
-        <div className="col-span-2 row-start-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-400 lg:col-span-1 lg:col-start-2 lg:row-start-1">
-          <span><b className="font-mono text-sky-300">{hnc.length}</b> HNC</span>
-          <span><b className="font-mono text-rose-300">{ugx.length}</b> UGX</span>
-          <span><b className="font-mono text-emerald-300">{paid}</b> paid</span>
-          <span><b className="font-mono text-amber-200">{pending}</b> pending</span>
-          <span><b className="font-mono text-neutral-200">{transport}</b> transport</span>
-          <span><b className="font-mono text-neutral-200">{socials}</b> socials</span>
-        </div>
-        <ChevronDown className="col-start-2 row-start-1 size-4 text-neutral-400 group-open:rotate-180 lg:col-start-3" aria-hidden="true" />
-      </summary>
-      {open && rows.length > 0 && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-white/5 px-4 py-3 text-xs text-neutral-400 sm:px-5">
-          {hnc.length > 0 && (
-            <p><span className="text-sky-300">HNC</span> · {hnc.filter((row) => row.option === "Participant").length} participants · {hnc.filter((row) => row.option === "Observer").length} observers</p>
-          )}
-          {ugx.length > 0 && (
-            <p><span className="text-rose-300">UGX</span> · {ugx.filter((row) => row.option === "FC26").length} FC26 · {ugx.filter((row) => row.option === "Tekken 8").length} Tekken 8</p>
-          )}
-        </div>
-      )}
-      {open && matchingRows && (
-        <p role="status" className="border-t border-white/5 px-4 py-2 text-xs text-neutral-400 sm:px-5">
-          {matchingRows.length} of {rows.length} registrations match the search
-        </p>
-      )}
-      {open && (visibleRows.length ? (
-        <ul className="divide-y divide-white/5 border-t border-white/5 bg-black/30 px-4 sm:px-5">
-          {visibleRows.map((row) => (
-            <li key={row.id} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)] sm:gap-4">
-              <div className="min-w-0 break-words">
-                <p className="font-medium text-white">{row.name}</p>
-                <p className="mt-0.5 text-xs text-neutral-400">{row.city ?? "City unspecified"}</p>
-                {showSubmittedReferral && (row.referralName || row.referralCode) && (
-                  <p className="mt-1 text-xs text-neutral-400">Entered referral {row.referralName} {row.referralCode}</p>
-                )}
-              </div>
-              <div className="text-xs text-neutral-300">
-                <p><span className={EVENT_STYLE[row.event].label}>{EXECUTIVE_EVENTS[row.event]}</span> · {row.option}</p>
-                <p className="mt-1">
-                  Transport {row.transport.toLowerCase()}
-                  {row.event === "hack-n-connect" && <> · Socials {row.socials.toLowerCase()}</>}
-                </p>
-              </div>
-              <div className="text-xs">
-                <p className={PAYMENT_COLORS[row.payment]}>{PAYMENT_LABELS[row.payment]}</p>
-                <p className="mt-1 text-neutral-400">
-                  {row.hasProof ? "Proof uploaded" : "No proof uploaded"}
-                  {row.ambassadorVerified && " · Ambassador verified"}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="px-5 pb-4 text-sm text-neutral-400">No registrations in this group.</p>
-      ))}
+    </section>
+    <div className={styles.twoColumns}>
+      <Rankings title="Top ambassadors" description={`${number(stats.activeAmbassadors)} ambassadors have registrations in this selection. Zero-registration ambassadors are excluded.`} rows={stats.topAmbassadors} total={stats.total} empty="No matched ambassador referrals in this selection." />
+      <Rankings title="Top universities" description={`${number(stats.universityCount)} universities represented. Based on registrants’ universities; case differences and known university aliases are grouped.`} rows={stats.topUniversities} total={stats.total} empty="No university information in this selection." />
+    </div>
+    <details className={styles.locations}>
+      <summary>Transport pickup groups & cities <span>{number(stats.transport.Yes)} transport requests</span></summary>
+      <div className={styles.twoColumns}>
+        <section><h3>Top transport pickup groups</h3><p className={styles.note}>Grouped by university; city is used only when university is missing. Top 5 of {number(stats.transportGroupCount)} groups.</p>
+          {stats.topTransport.length ? <dl className={styles.locationList}>{stats.topTransport.map((group) => <div key={`${group.source}:${group.name}`}><dt>{group.name}<small>{group.source === "university" ? "University" : group.source === "city" ? "City fallback" : "Missing location"} · HNC {number(group.hnc)} / UGX {number(group.ugx)}</small></dt><dd>{number(group.registrations)}</dd></div>)}</dl> : <p className={styles.empty}>No transport requests.</p>}
+        </section>
+        <section><h3>Top cities</h3><p className={styles.note}>All registrations in this selection; top 5 cities.</p><Breakdown total={stats.total} items={stats.topCities.map(({ name, registrations }) => ({ label: name, count: registrations }))} />
+          <p className={styles.footnote}>{number(stats.missingCity)} missing a city · {number(stats.missingUniversity)} missing a university</p>
+        </section>
+      </div>
     </details>
-  );
+    <footer className={styles.footer}><p>Need to inspect or update individual registrations?</p><div>
+      {view !== "ugx" && <button type="button" onClick={() => onViewSubmissions("hack-n-connect")}>Open HNC submissions <ArrowUpRight size={16} aria-hidden="true" /></button>}
+      {view !== "hack-n-connect" && <button type="button" onClick={() => onViewSubmissions("ugx")}>Open UGX submissions <ArrowUpRight size={16} aria-hidden="true" /></button>}
+    </div></footer>
+  </>;
 }
 
 export function ExecutiveOverviewPanel({ onViewSubmissions }: { onViewSubmissions: (event: ExecutiveEvent) => void }) {
   const [data, setData] = useState<ExecutiveOverview>();
+  const [view, setView] = useState<ExecutiveView>("all");
+  const [scope, setScope] = useState<ExecutiveScope>("active");
+  const [ambassadorStatus, setAmbassadorStatus] = useState<ExecutiveAmbassadorFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [request, setRequest] = useState(0);
-  const [search, setSearch] = useState("");
-
   useEffect(() => {
     const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch("/api/admin/executive", { signal: controller.signal, cache: "no-store" });
-        if (!response.ok) throw new Error("Couldn't load the latest dashboard data.");
+    fetch("/api/admin/executive", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Couldn’t load the executive dashboard. Please try refreshing.");
         const overview = await response.json() as ExecutiveOverview;
-        if (!controller.signal.aborted) setData(overview);
-      } catch {
-        if (!controller.signal.aborted) {
-          setData(undefined);
-          setError("Couldn't load the latest dashboard data. Select Refresh to retry.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
-    void load();
+        if (!controller.signal.aborted) { setData(overview); setError(""); }
+      })
+      .catch((error: unknown) => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn’t load the executive dashboard."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [request]);
-
-  function refresh() {
-    setError("");
-    setLoading(true);
-    setRequest((current) => current + 1);
-  }
-
-  const query = search.trim().toLowerCase();
-  const matchesRegistration = (row: ExecutiveRegistration) =>
-    [row.name, row.referralName, row.referralCode].some((value) => value?.toLowerCase().includes(query));
-  const ambassadors = (data?.ambassadors ?? []).flatMap((ambassador) => {
-    const matchesAmbassador = [ambassador.fullName, ambassador.university, String(ambassador.code)]
-      .some((value) => value.toLowerCase().includes(query));
-    const matchingRows = matchesAmbassador ? undefined : ambassador.registrations.filter(matchesRegistration);
-    return matchingRows?.length === 0 ? [] : [{ ...ambassador, matchingRows }];
-  });
-  const matchingUnassigned = query ? data?.unassigned.filter(matchesRegistration) : undefined;
-  const showUnassigned = (matchingUnassigned ?? data?.unassigned ?? []).length > 0;
-  const expected = data?.ambassadors.reduce((total, ambassador) => total + ambassador.participantCount, 0) ?? 0;
-  const activeAmbassadors = data?.ambassadors.filter((ambassador) => ambassador.registrations.length > 0).length ?? 0;
-
-  return (
-    <section aria-labelledby="executive-title" className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="executive-title" className="font-heading text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            Executive dashboard
-          </h2>
-          <p className="mt-1 text-sm text-neutral-400">HNC and UGX registrations, payments and ambassador referrals.</p>
-        </div>
-        <button
-          type="button"
-          onClick={refresh}
-          disabled={loading}
-          className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm text-neutral-200 hover:bg-white/5 disabled:opacity-60"
-        >
-          <RefreshCw className={`size-3.5 ${loading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
-          {loading ? "Loading…" : "Refresh"}
-        </button>
-      </header>
-      {error && <p role="alert" className="rounded-lg border border-rose-500/30 p-4 text-sm text-rose-200">{error}</p>}
-      {loading && !data && <p role="status" className="text-sm text-neutral-400">Loading registrations…</p>}
-
-      {data && (
-        <>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-4">
-            {[
-              ["Registrations", data.overall.total],
-              ["Paid", data.overall.payment.paid],
-              ["Transport requests", data.overall.transport.Yes],
-              ["Ambassador referrals", data.referred],
-            ].map(([label, count]) => (
-              <div key={label} className="bg-neutral-950 px-4 py-4 sm:px-6">
-                <dt className="text-xs text-neutral-400">{label}</dt>
-                <dd className="mt-1 font-heading text-3xl font-semibold tabular-nums tracking-tight text-white">{count}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="text-xs text-neutral-400">Counts include all submitted registrations. A person registered for both events counts once per event.</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <EventSummary event="hack-n-connect" summary={data.events["hack-n-connect"]} onView={() => onViewSubmissions("hack-n-connect")} />
-            <EventSummary event="ugx" summary={data.events.ugx} onView={() => onViewSubmissions("ugx")} />
-          </div>
-
-          <section aria-labelledby="transport-totals" className="overflow-hidden rounded-2xl border border-white/10 bg-neutral-950">
-            <header className="px-4 py-4 sm:px-5">
-              <h3 id="transport-totals" className="font-heading text-lg font-semibold text-white">Transport requests by university</h3>
-              <p className="mt-1 text-xs text-neutral-400">Requests are grouped by city when no university was entered. Current service covers Islamabad, Peshawar and Haripur.</p>
-            </header>
-            {data.transportGroups.length ? (
-              <table className="w-full border-t border-white/10 text-left text-xs sm:text-sm">
-                <thead className="text-neutral-400">
-                  <tr className="[&>th]:px-2 [&>th]:py-2.5 [&>th]:font-medium sm:[&>th]:px-4">
-                    <th scope="col" className="pl-4!">University or city</th>
-                    <th scope="col" className="text-right text-sky-300">HNC</th>
-                    <th scope="col" className="text-right text-rose-300">UGX</th>
-                    <th scope="col" className="text-right">Requests</th>
-                    <th scope="col" className="pr-4! text-right">Paid</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5 border-t border-white/5 tabular-nums">
-                  {data.transportGroups.map(({ key, label, source, hnc, ugx, paid }) => (
-                    <tr key={key} className="[&>td]:px-2 [&>td]:py-2.5 sm:[&>td]:px-4">
-                      <th scope="row" className="wrap-anywhere py-2.5 pl-4 text-neutral-200">
-                        {label}
-                        {source === "city" && <span className="block text-xs font-normal text-neutral-400">City</span>}
-                      </th>
-                      <td className="text-right text-neutral-300">{hnc}</td>
-                      <td className="text-right text-neutral-300">{ugx}</td>
-                      <td className="text-right text-white">{hnc + ugx}</td>
-                      <td className="pr-4! text-right text-emerald-300">{paid}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="border-t border-white/10 px-4 py-4 text-sm text-neutral-400 sm:px-5">No transport requests yet.</p>
-            )}
-          </section>
-
-          <section aria-labelledby="referral-totals" className="overflow-hidden rounded-2xl border border-white/10 bg-neutral-950">
-            <header className="flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-5">
-              <div>
-                <h3 id="referral-totals" className="font-heading text-lg font-semibold text-white">Ambassador rosters</h3>
-                <p className="mt-1 text-xs text-neutral-400">
-                  {data.ambassadors.length} ambassadors · {activeAmbassadors} with referrals · {expected} participants expected
-                </p>
-              </div>
-              <label className="relative w-full sm:w-72">
-                <span className="sr-only">Search by ambassador, university, code or registrant</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" aria-hidden="true" />
-                <input
-                  type="search"
-                  placeholder="Search names, universities or codes"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-white/5 py-2 pr-2 pl-9 text-sm text-white placeholder:text-neutral-500 focus:border-sky-400 focus:outline-none"
-                />
-              </label>
-            </header>
-            {ambassadors.map((ambassador) => (
-              <ReferralRoster
-                key={ambassador.code}
-                title={ambassador.fullName}
-                subtitle={`Code ${ambassador.code} · ${ambassador.university} · ${ambassador.participantCount} expected`}
-                rows={ambassador.registrations}
-                matchingRows={ambassador.matchingRows}
-              />
-            ))}
-            {showUnassigned && (
-              <ReferralRoster
-                title="Registrations without a matched ambassador"
-                subtitle={`${data.unassigned.length} registrations · ${data.unlinkedReferrals} with an unmatched name or code`}
-                rows={data.unassigned}
-                matchingRows={matchingUnassigned}
-                showSubmittedReferral
-              />
-            )}
-            {ambassadors.length === 0 && !showUnassigned && (
-              <p className="border-t border-white/10 px-4 py-4 text-sm text-neutral-400 sm:px-5">
-                {query ? "No rosters match this search." : "No ambassador rosters or unmatched registrations yet."}
-              </p>
-            )}
-          </section>
-        </>
-      )}
-    </section>
-  );
+  const summaries = data && (ambassadorStatus === "all" ? data.scopes : data.ambassadorGroups[ambassadorStatus]);
+  return <div className={styles.dashboard} aria-busy={loading}>
+    <header className={styles.header}>
+      <div><h2>Executive dashboard</h2><p>HNC & UGX registrations, payments and outreach at a glance.</p></div>
+      <button type="button" disabled={loading} className={styles.refresh} onClick={() => { setLoading(true); setRequest((value) => value + 1); }}><RefreshCw size={15} aria-hidden="true" className={loading ? styles.spinning : undefined} />{loading ? "Refreshing…" : "Refresh"}</button>
+    </header>
+    <div className={styles.toolbar}>
+      <div className={styles.eventSwitch} role="group" aria-label="Event selection">
+        {([ ["all", "Both events"], ["hack-n-connect", "HNC"], ["ugx", "UGX"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} data-event={value} onClick={() => setView(value)}>{label}</button>)}
+      </div>
+      <div className={styles.filterControls}>
+        <label className={styles.scopeSelect}>Ambassador<select value={ambassadorStatus} onChange={(event) => setAmbassadorStatus(event.target.value as ExecutiveAmbassadorFilter)}><option value="all">All participants</option><option value="with">With ambassador</option><option value="without">Without ambassador</option></select></label>
+        <label className={styles.scopeSelect}>Registration scope<select value={scope} onChange={(event) => setScope(event.target.value as ExecutiveScope)}><option value="active">Active registrations</option><option value="all">All registrations</option></select></label>
+      </div>
+    </div>
+    {error && <div role="alert" className={styles.error}>{error}{data && " Showing the last successful snapshot."}</div>}
+    {loading && !data && <div className={styles.loading} role="status">Loading registration statistics…</div>}
+    {data && summaries && <>
+      <p className={styles.updated}>Updated {new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Karachi" }).format(new Date(data.generatedAt))} PKT <span>· {ambassadorStatus === "with" ? "With ambassador only. " : ambassadorStatus === "without" ? "Without ambassador only. " : ""}Percentages use the selected registrations, except HNC/UGX-only breakdowns.</span></p>
+      <DashboardData stats={summaries[scope][view]} allStats={summaries.all[view]} view={view} scope={scope} onViewSubmissions={onViewSubmissions} />
+    </>}
+  </div>;
 }

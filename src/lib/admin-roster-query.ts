@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { AMBASSADOR_CAMPAIGN } from "./ambassadors";
 import { isHncOrUgx } from "./events";
 import { prisma } from "./prisma";
+import { EMPTY_AMBASSADOR_VALUES } from "./registration-statistics";
 import { getAmbassadorCode, UGX_GAMES } from "./validation/event-registration";
 
 export const ROSTER_PAGE_SIZE = 50;
@@ -46,9 +47,7 @@ async function ambassadorAssignmentIds(eventId: string, assigned: boolean) {
   // A legacy name or a valid code counts. COALESCE keeps missing JSON keys and
   // SQL/JSON nulls in the "without" group, including when the condition is negated.
   const hasAmbassador = Prisma.sql`(
-    lower(btrim(coalesce(ambassador, ''))) NOT IN (${Prisma.join([
-      "", "-", "--", "n/a", "na", "none", "no", "nil", "null", "no ambassador", "not applicable",
-    ])})
+    lower(btrim(coalesce(ambassador, ''))) NOT IN (${Prisma.join(EMPTY_AMBASSADOR_VALUES)})
     OR btrim(coalesce(form_data->>'ambassadorCode', '')) ~ '^[1-9][0-9]{3}$'
   )`;
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -115,8 +114,8 @@ export async function registrationRosterQuery(eventId: string, slug: string, par
   if (ambassadorVerification === "verified") where.ambassadorVerifiedAt = { not: null };
   if (ambassadorVerification === "unverified") where.ambassadorVerifiedAt = null;
   if (params.get("paymentMethod") === "cash") conditions.push({ formData: { path: ["paymentMethod"], equals: "cash" } });
-  if (proof === "uploaded") where.paymentProofPath = { not: null };
-  if (proof === "missing") where.paymentProofPath = null;
+  if (proof === "uploaded") conditions.push({ AND: [{ paymentProofPath: { not: null } }, { paymentProofPath: { not: "" } }] });
+  if (proof === "missing") conditions.push({ OR: [{ paymentProofPath: null }, { paymentProofPath: "" }] });
   if (transport === "yes" || transport === "no") conditions.push({ formData: { path: ["transport"], equals: transport } });
   if (slug === "ugx" && UGX_GAMES.some((game) => game === choice)) {
     conditions.push({ formData: { path: ["game"], equals: choice } });
